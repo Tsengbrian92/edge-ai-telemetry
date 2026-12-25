@@ -138,3 +138,5 @@ drone-server/
 ## Older docs
 
 Planning notes (`ROADMAP.md`, `OVERRIDE_RESUME_BRAINSTORM.md`) are not in this tree; see git history or issue tracker if needed.
+
+Native DDS telemetry and control are available as `drone-dds` with Cargo feature `native-dds`. The local two-SITL deployment uses typed DDS directly, without Gateway or UAV Bridge. See the sibling DDS Protocol repository `docs/NATIVE_DDS_V2.md` for the complete contract, build, request journal and local-only restrictions. The optional loopback HTTP diagnostics API remains for regression.

@@ -1,3 +1,7 @@
+# Native DDS deployment
+
+`drone-dds` (feature `native-dds`) is the active local SITL deployment. It reuses the Rust MAVLink runtime and command handlers directly; native_commands, native_dds, native_snapshots and native/telemetry.c own the typed rcl transport. Read ../edge-ai-dds-protocol/docs/NATIVE_DDS_V2.md before editing protocol or lifecycle. Legacy HTTP/TUI behavior below remains a regression target. Native builds accept only explicit loopback SITL and require an independent journal per UAV.
+
 # Drone Server — For Agents
 
 Detailed map of this crate for AI assistants and maintainers: **what lives where**, **how the TUI is threaded**, and **how to extend** without breaking MAVLink or UX semantics.

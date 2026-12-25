@@ -13,6 +13,7 @@ const MIN_PUBLISH_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug, Serialize)]
 pub struct TelemetrySnapshot {
+    pub source_system_id: Option<u8>,
     pub ok: bool,
     pub link: LinkInfo,
     pub lat_deg: Option<f64>,
@@ -62,6 +63,7 @@ impl TelemetrySnapshot {
             _ => None,
         };
         Self {
+            source_system_id: t.source_system_id,
             ok: t.link_live(),
             link: link.clone(),
             lat_deg: t.live_lat_lon().map(|p| p.0),

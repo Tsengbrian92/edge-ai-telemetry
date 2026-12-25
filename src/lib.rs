@@ -25,3 +25,10 @@ pub use cmd::{
     DEFAULT_TAKEOFF_ALTITUDE_M, CUSTOM_MODE_GUIDED, CUSTOM_MODE_AUTO,
 };
 pub use mission_store::{MissionStore, StoredMissionItem};
+
+#[cfg(feature = "native-dds")]
+pub mod native_dds;
+#[cfg(feature = "native-dds")]
+pub mod native_commands;
+#[cfg(feature = "native-dds")]
+mod native_snapshots;
