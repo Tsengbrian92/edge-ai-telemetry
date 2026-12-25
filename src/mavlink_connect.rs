@@ -135,12 +135,22 @@ pub fn resolve_from_args(
     let mut args = args.into_iter().peekable();
     let mut use_serial = false;
     let mut use_udp = false;
+    let mut udp_bind: Option<String> = None;
     let mut serial_device: Option<String> = None;
     let mut baud: Option<u32> = None;
 
     while let Some(a) = args.next() {
         match a.as_str() {
             "-h" | "--help" => return Err(MavlinkArgsError::Help),
+            "--udp-bind" => {
+                let value = args.next().ok_or_else(|| MavlinkArgsError::Invalid("--udp-bind requires IP:PORT".into()))?;
+                let address: SocketAddr = value.parse().map_err(|_| MavlinkArgsError::Invalid("invalid UDP IP:PORT".into()))?;
+                if !address.ip().is_loopback() || address.port() == 0 || use_serial {
+                    return Err(MavlinkArgsError::Invalid("--udp-bind requires loopback with nonzero port, without serial".into()));
+                }
+                udp_bind = Some(address.to_string());
+                use_udp = true;
+            }
             "--udp" | "--proxy" => {
                 if use_serial {
                     return Err(MavlinkArgsError::Invalid(
@@ -190,7 +200,7 @@ pub fn resolve_from_args(
 
     if use_udp {
         return Ok((
-            DEFAULT_UDP_URL.to_string(),
+            udp_bind.map(|b| format!("udpin:{b}")).unwrap_or_else(|| DEFAULT_UDP_URL.to_string()),
             default_udp_display().to_string(),
         ));
     }
