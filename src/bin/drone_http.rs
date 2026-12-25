@@ -1130,7 +1130,7 @@ async fn post_apply_tool(
 }
 
 #[tokio::main]
-async fn main() {
+pub async fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -1140,6 +1140,16 @@ async fn main() {
         .init();
 
     let args = Args::parse();
+    #[cfg(feature = "native-dds")]
+    {
+        // This migration preview is restricted to explicitly opted-in loopback SITL.
+        let loopback = args.mavlink.len() == 2 && args.mavlink[0] == "--udp-bind"
+            && args.mavlink[1].parse::<SocketAddr>().is_ok_and(|a| a.ip().is_loopback());
+        if std::env::var("UAV_LOCAL_SITL_ONLY").as_deref() != Ok("1") || !loopback {
+            eprintln!("native DDS preview requires UAV_LOCAL_SITL_ONLY=1 and -- --udp-bind 127.0.0.1:PORT");
+            std::process::exit(2);
+        }
+    }
     if args.mavlink.iter().any(|a| a == "-h" || a == "--help") {
         eprintln!("MAVLink options (same as `tui`):\n{}", mavlink_connect::usage_string());
         eprintln!("\nWith no MAVLink args, drone-http auto-detects UDP (MAVProxy) then USB serial.");
@@ -1156,6 +1166,7 @@ async fn main() {
     let override_state = Arc::new(Mutex::new(HttpOverrideState::default()));
     let telem = Arc::new(Mutex::new(TelemetryCache::default()));
     let telemetry_hub = TelemetryHub::new();
+
 
     let completion_hub = CommandCompletionHub::default();
     spawn_mavlink_connector(
@@ -1183,6 +1194,40 @@ async fn main() {
         telemetry_hub,
         completion_hub,
     });
+
+    #[cfg(feature = "native-dds")]
+    {
+        let st=state.clone();let snap=state.clone();let snapshot_runtime=tokio::runtime::Handle::current();let runtime=tokio::runtime::Handle::current();
+        drone_server::native_dds::spawn(state.telemetry_hub.subscribe(),move|command|{
+            use drone_server::native_commands::Outcome;
+            let expected=std::env::var("UAV_SYSTEM_ID").ok().and_then(|v|v.parse::<u8>().ok());
+            let valid=st.telem.lock().map(|t|t.link_live()&&t.source_system_id==expected&&expected.is_some()).unwrap_or(false);
+            if !valid{return Outcome::error("REJECTED","fresh_matching_flight_controller_required");}
+            let mut headers=HeaderMap::new();
+            if let Ok(key)=std::env::var("MCP_API_KEY"){if let Ok(v)=key.parse(){headers.insert("x-api-key",v);}}
+            headers.insert("x-request-id",command.id.parse().unwrap());
+            let special=match command.operation.as_str(){
+                "mission_upload"=>{
+                    match serde_json::from_value::<MissionUploadRequest>(command.params.clone()){
+                        Ok(body)=>{let (_,Json(r))=runtime.block_on(post_mission_upload(State(st.clone()),headers.clone(),Json(body)));Some((r.ok,r.error))},
+                        Err(e)=>Some((false,Some(e.to_string())))
+                    }
+                },
+                "mission_clear"=>{let (_,Json(r))=runtime.block_on(post_mission_clear(State(st.clone()),headers.clone()));Some((r.ok,r.error))},
+                "logs_clear"=>{let body=ClearLogsBody{target:command.params["target"].as_str().unwrap_or("all").into()};let (_,Json(r))=runtime.block_on(post_clear_logs(State(st.clone()),Json(body)));Some((r.ok,r.error))},
+                _=>None,
+            };
+            if let Some((ok,error))=special{return Outcome{ok,state:if ok{"SUCCEEDED"}else{"FAILED"}.into(),error:error.unwrap_or_default(),ack:String::new(),system_id:expected.unwrap_or(0)};}
+            let body=ApplyToolBody{tool:command.operation,params:command.params,step_id:Some(command.id),wait_for:Some("ack".into()),ack_timeout_ms:Some((command.timeout as u64).min(10000))};
+            let (_,Json(result))=runtime.block_on(post_apply_tool(State(st.clone()),headers,Json(body)));
+            Outcome{ok:result.ok,state:if result.ok{"SUCCEEDED"}else{"FAILED"}.into(),error:result.error.unwrap_or_default(),ack:result.ack_result.unwrap_or_default(),system_id:result.target_system}
+        },move||{
+            let Json(mission)=snapshot_runtime.block_on(get_mission(State(snap.clone())));
+            let Json(logs)=snapshot_runtime.block_on(get_logs(State(snap.clone())));
+            let Json(mavlink_logs)=snapshot_runtime.block_on(get_mavlink_logs(State(snap.clone())));
+            serde_json::json!({"mission":mission,"logs":logs,"mavlink_logs":mavlink_logs})
+        }).expect("native DDS startup");
+    }
 
     let ids_display = vehicle_ids.lock().map(|g| *g).unwrap_or_default();
     let link_display = read_link(&state);

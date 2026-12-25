@@ -190,6 +190,7 @@ pub fn arducopter_mode_name(custom_mode: u32) -> &'static str {
 /// Latest position / HUD for HTTP tools and dashboard.
 #[derive(Default)]
 pub struct TelemetryCache {
+    pub source_system_id: Option<u8>,
     pub lat: Option<f64>,
     pub lon: Option<f64>,
     pub alt_amsl_m: Option<f64>,
@@ -273,6 +274,7 @@ fn gps_fix_short(f: GpsFixType) -> &'static str {
 fn telem_update_from_frame(cache: &mut TelemetryCache, frame: &MavFrame<MavMessage>) {
     match &frame.msg {
         MavMessage::HEARTBEAT(d) if heartbeat_from_autopilot(frame, d.mavtype) => {
+            cache.source_system_id = Some(frame.header.system_id);
             cache.heartbeat_custom_mode = Some(d.custom_mode);
             cache.mode_name = Some(arducopter_mode_name(d.custom_mode).to_string());
             cache.armed = Some(
@@ -370,6 +372,8 @@ where
                 }
             };
 
+            #[cfg(feature = "native-dds")]
+            if std::env::var("UAV_SYSTEM_ID").ok().and_then(|v|v.parse::<u8>().ok()) != Some(frame.header.system_id) {continue;}
             if let Ok(mut t) = recv_telem.lock() {
                 telem_update_from_frame(&mut t, &frame);
                 telemetry_hub.maybe_publish(&link_info, &t);
